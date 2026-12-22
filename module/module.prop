@@ -1,0 +1,7 @@
+id=dae_for_kernelsu
+name=dae for KernelSU
+version=v0.1.0
+versionCode=1
+author=dae_for_kernelsu
+description=eBPF-based transparent proxy (dae) for Android KernelSU with optional AdGuard Home integration and a full daed-inspired WebUI.
+updateJson=https://raw.githubusercontent.com/daeuniverse/dae_for_kernelsu/main/update.json

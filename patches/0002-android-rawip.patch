@@ -1,0 +1,13 @@
+diff --git a/control/control_plane_core_bind.go b/control/control_plane_core_bind.go
+index 5787386..eb44fb5 100644
+--- a/control/control_plane_core_bind.go
++++ b/control/control_plane_core_bind.go
+@@ -65,7 +65,7 @@ func (c *controlPlaneCore) linkHdrLen(ifname string) (uint32, error) {
+ 	}
+ 	var linkHdrLen uint32
+ 	switch link.Attrs().EncapType {
+-	case "none", "ipip", "ppp", "tun":
++	case "none", "ipip", "ppp", "tun", "rawip", "unknown519":
+ 		linkHdrLen = consts.LinkHdrLen_None
+ 	case "ether":
+ 		linkHdrLen = consts.LinkHdrLen_Ethernet

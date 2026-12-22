@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/kernelsu.d.ts","./src/main.tsx","./src/types.ts","./src/components/ui.tsx","./src/lib/clashConverter.ts","./src/lib/daeParser.ts","./src/lib/ksu.ts","./src/pages/AdgPage.tsx","./src/pages/DashboardPage.tsx","./src/pages/ProxiesPage.tsx","./src/pages/RoutingDnsPage.tsx","./src/pages/SettingsPage.tsx"],"version":"5.8.3"}

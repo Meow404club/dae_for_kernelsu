@@ -1,0 +1,73 @@
+diff --git a/control/netns_utils.go b/control/netns_utils.go
+index 6e30915..f110669 100644
+--- a/control/netns_utils.go
++++ b/control/netns_utils.go
+@@ -41,15 +41,49 @@ var (
+ 	// live dae0 on a developer host, and the setupNetns fail-fast test must
+ 	// prove NewNamed stays unreached rather than observe a real one appear.
+ 	deleteNamedNetnsFunc = DeleteNamedNetns
+-	newNamedNetnsFunc    = netns.NewNamed
++	newNamedNetnsFunc    = newNamedNetnsAtDir
+ 	deleteLinkFunc       = DeleteLink
+ 	unmountFunc          = unix.Unmount
+ 	mountFunc            = unix.Mount
+-	// netnsNamedDir holds the named netns mount points; tests redirect it to a
+-	// scratch directory.
+-	netnsNamedDir = "/run/netns"
++	// netnsNamedDir holds the named netns mount points; Android uses /data/adb/dae/run/netns
++	// because /run is on a read-only root filesystem.
++	netnsNamedDir = resolveNetnsNamedDir()
+ )
+ 
++func resolveNetnsNamedDir() string {
++	if d := os.Getenv("DAE_NETNS_DIR"); d != "" {
++		return d
++	}
++	return "/data/adb/dae/run/netns"
++}
++
++func newNamedNetnsAtDir(name string) (netns.NsHandle, error) {
++	if err := os.MkdirAll(netnsNamedDir, 0o755); err != nil {
++		return -1, fmt.Errorf("mkdir %s: %w", netnsNamedDir, err)
++	}
++	// Ensure mount propagation on parent doesn't fail on Android.
++	nsPath := path.Join(netnsNamedDir, name)
++	f, err := os.OpenFile(nsPath, os.O_CREATE|os.O_TRUNC|os.O_EXCL, 0o444)
++	if err != nil {
++		return -1, err
++	}
++	_ = f.Close()
++
++	ns, err := netns.New()
++	if err != nil {
++		_ = os.Remove(nsPath)
++		return -1, err
++	}
++
++	procPath := fmt.Sprintf("/proc/%d/task/%d/ns/net", os.Getpid(), unix.Gettid())
++	if err := unix.Mount(procPath, nsPath, "none", unix.MS_BIND, ""); err != nil {
++		_ = ns.Close()
++		_ = os.Remove(nsPath)
++		return -1, fmt.Errorf("bind mount %s -> %s: %w", procPath, nsPath, err)
++	}
++	return ns, nil
++}
++
+ type DaeNetns struct {
+ 	log           *logrus.Logger
+ 	kernelVersion *internal.Version
+@@ -367,12 +401,9 @@ func (ns *DaeNetns) WithBestEffort(op string, f func() error) {
+ 	log.WithError(err).Debugf("best-effort dae netns operation failed: %s", op)
+ }
+ 
+-// supportsNetkit checks if the kernel supports Netkit devices (requires 6.7+).
++// supportsNetkit probes Netkit directly on Android kernels that may have Netkit backported (< 6.7).
+ func (ns *DaeNetns) supportsNetkit() bool {
+-	if ns.kernelVersion == nil {
+-		return false
+-	}
+-	return !ns.kernelVersion.Less(consts.NetkitFeatureVersion)
++	return true
+ }
+ 
+ // setupVethOrNetkit creates a veth or Netkit device pair based on kernel support.

@@ -1,0 +1,4 @@
+node {
+    # Add manual nodes here, e.g.:
+    # my_node: 'ss://method:pass@host:port#name'
+}

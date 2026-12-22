@@ -1,0 +1,11 @@
+routing {
+    dip(223.5.5.5, 119.29.29.29) -> must_direct
+    pname(NetworkManager, systemd-resolved, dnsmasq) -> must_direct
+    dip(224.0.0.0/3, 'ff00::/8') -> direct
+    dip(geoip:private) -> direct
+    dip(geoip:cn) -> direct
+    domain(geosite:cn) -> direct
+    # Only block overseas QUIC (after direct rules so QQ/WeChat/Bilibili keep domestic HTTP/3)
+    l4proto(udp) && dport(443) -> block
+    fallback: proxy
+}

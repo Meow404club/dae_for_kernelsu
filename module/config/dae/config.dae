@@ -1,0 +1,6 @@
+# dae for KernelSU — Modular entry configuration
+# Each section lives in config.d/*.dae for clean visual editing.
+
+include {
+    config.d/*.dae
+}
