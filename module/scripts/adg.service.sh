@@ -89,7 +89,7 @@ install_latest_adg() {
 }
 
 start_adg() {
-  if is_pid_running "$ADG_PID_FILE"; then
+  if is_pid_running "$ADG_PID_FILE" "AdGuardHome"; then
     log_msg "adg" "AdGuard Home already running (pid=$(cat "$ADG_PID_FILE"))"
     return 0
   fi
@@ -103,9 +103,14 @@ start_adg() {
   ulimit -n 1048576 2>/dev/null || ulimit -n 65536 2>/dev/null || true
   rotate_log_if_needed "$ADG_LOG"
   log_msg "adg" "Starting AdGuard Home (web=${ADG_BIND_ADDR}:${ADG_WEB_PORT}, dns=${ADG_BIND_ADDR}:${ADG_DNS_PORT})"
-  nohup "$ADG_BIN" -c "$ADG_CONFIG" -w "$ADG_DIR" --no-check-update >> "$ADG_LOG" 2>&1 &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$ADG_BIN" -c "$ADG_CONFIG" -w "$ADG_DIR" --no-check-update </dev/null >> "$ADG_LOG" 2>&1 &
+  else
+    nohup "$ADG_BIN" -c "$ADG_CONFIG" -w "$ADG_DIR" --no-check-update </dev/null >> "$ADG_LOG" 2>&1 &
+  fi
   pid=$!
   echo "$pid" > "$ADG_PID_FILE"
+  echo -1000 > "/proc/$pid/oom_score_adj" 2>/dev/null || true
   sleep 1
   if kill -0 "$pid" 2>/dev/null; then
     # Wait briefly until ADG HTTP/DNS finishes loading filters before dae switches DNS to it

@@ -20,7 +20,7 @@ validate_config() {
 }
 
 start_dae() {
-  if is_pid_running "$DAE_PID_FILE"; then
+  if is_pid_running "$DAE_PID_FILE" "dae"; then
     log_msg "dae" "dae is already running (pid=$(cat "$DAE_PID_FILE"))"
     return 0
   fi
@@ -38,9 +38,15 @@ start_dae() {
   ulimit -n 1048576 2>/dev/null || ulimit -n 65536 2>/dev/null || true
   rotate_log_if_needed "$DAE_LOG"
   log_msg "dae" "Starting dae with $MAIN_CONFIG"
-  nohup "$DAE_BIN" run --disable-timestamp -c "$MAIN_CONFIG" >> "$DAE_LOG" 2>&1 &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$DAE_BIN" run --disable-timestamp -c "$MAIN_CONFIG" </dev/null >> "$DAE_LOG" 2>&1 &
+  else
+    nohup "$DAE_BIN" run --disable-timestamp -c "$MAIN_CONFIG" </dev/null >> "$DAE_LOG" 2>&1 &
+  fi
   pid=$!
   echo "$pid" > "$DAE_PID_FILE"
+  # Protect daemon from Android LMK / OOM killer
+  echo -1000 > "/proc/$pid/oom_score_adj" 2>/dev/null || true
   sleep 1
   if kill -0 "$pid" 2>/dev/null; then
     log_msg "dae" "dae started (pid=$pid)"

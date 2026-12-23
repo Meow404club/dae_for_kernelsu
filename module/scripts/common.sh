@@ -119,10 +119,17 @@ rotate_log_if_needed() {
 
 is_pid_running() {
   pidfile="$1"
+  expected="$2"
   [ -f "$pidfile" ] || return 1
   pid="$(cat "$pidfile" 2>/dev/null | tr -d ' \r\n')"
   [ -n "$pid" ] || return 1
   if kill -0 "$pid" 2>/dev/null; then
+    if [ -n "$expected" ] && [ -r "/proc/$pid/cmdline" ]; then
+      if ! tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "$expected"; then
+        rm -f "$pidfile" 2>/dev/null || true
+        return 1
+      fi
+    fi
     return 0
   fi
   rm -f "$pidfile" 2>/dev/null || true
