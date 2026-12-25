@@ -1,0 +1,96 @@
+diff --git a/cmd/run_controlplane.go b/cmd/run_controlplane.go
+index 3580005..f3850cb 100644
+--- a/cmd/run_controlplane.go
++++ b/cmd/run_controlplane.go
+@@ -16,6 +16,7 @@ import (
+ 	"path/filepath"
+ 	"runtime/debug"
+ 	"strings"
++	"syscall"
+ 	"time"
+ 
+ 	"github.com/daeuniverse/outbound/netproxy"
+@@ -34,6 +35,37 @@ import (
+ 	"github.com/sirupsen/logrus"
+ )
+ 
++type androidResolvingDialer struct {
++	netproxy.Dialer
++}
++
++func (d androidResolvingDialer) DialContext(ctx context.Context, network, addr string) (netproxy.Conn, error) {
++	host, port, err := net.SplitHostPort(addr)
++	if err == nil && host != "" {
++		if _, parseErr := netip.ParseAddr(host); parseErr != nil {
++			ips, lookupErr := net.DefaultResolver.LookupIPAddr(ctx, host)
++			if lookupErr == nil && len(ips) > 0 {
++				chosen := ips[0].IP
++				for _, ip := range ips {
++					if ip.IP.To4() != nil {
++						chosen = ip.IP
++						break
++					}
++				}
++				addr = net.JoinHostPort(chosen.String(), port)
++			}
++		}
++	}
++	return d.Dialer.DialContext(ctx, network, addr)
++}
++
++func (d androidResolvingDialer) LookupIPAddr(ctx context.Context, network, host string) ([]net.IPAddr, error) {
++	if _, parseErr := netip.ParseAddr(host); parseErr == nil {
++		return []net.IPAddr{{IP: net.ParseIP(host)}}, nil
++	}
++	return net.DefaultResolver.LookupIPAddr(ctx, host)
++}
++
+ func listenControlPlaneInDaeNetns(c *control.ControlPlane, port uint16) (*control.Listener, error) {
+ 	var listener *control.Listener
+ 	err := withDaeNetnsRequiredFunc("listen control plane", func() error {
+@@ -264,8 +296,45 @@ func newControlPlaneWithMode(ctx context.Context, log *logrus.Logger, bpf any, d
+ 		}
+ 	}
+ 
++	// On Android (no /etc/resolv.conf), Go's default resolver falls back to
++	// [::1]:53 which refuses connections and breaks subscription fetching as well
++	// as domain-based proxy node dialing. Point net.DefaultResolver at the
++	// configured fallback_resolver with SO_MARK so dae bypasses self-capture.
++	if _, statErr := os.Stat("/etc/resolv.conf"); statErr != nil && conf.Global.FallbackResolver != "" {
++		fallbackAddr := conf.Global.FallbackResolver
++		if _, _, splitErr := net.SplitHostPort(fallbackAddr); splitErr != nil {
++			fallbackAddr = net.JoinHostPort(fallbackAddr, "53")
++		}
++		mark := conf.Global.SoMarkFromDae
++		net.DefaultResolver = &net.Resolver{
++			PreferGo: true,
++			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
++				d := net.Dialer{
++					Timeout: 5 * time.Second,
++					Control: func(_, _ string, c syscall.RawConn) error {
++						if mark == 0 {
++							return nil
++						}
++						var serr error
++						if ctrlErr := c.Control(func(fd uintptr) {
++							serr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, int(mark))
++						}); ctrlErr != nil {
++							return ctrlErr
++						}
++						return serr
++					},
++				}
++				return d.DialContext(ctx, network, fallbackAddr)
++			},
++		}
++	}
++
+ 	/// Build generation-scoped direct dialers.
+ 	directDialers := direct.NewDirectDialers(conf.Global.FallbackResolver)
++	if _, statErr := os.Stat("/etc/resolv.conf"); statErr != nil && conf.Global.FallbackResolver != "" {
++		directDialers.Symmetric = androidResolvingDialer{Dialer: directDialers.Symmetric}
++		directDialers.Fullcone = androidResolvingDialer{Dialer: directDialers.Fullcone}
++	}
+ 	systemDNSResolver := netutils.NewSystemDNSResolver(netip.MustParseAddrPort(conf.Global.FallbackResolver))
+ 	locationFinder := assets.NewLocationFinder(externGeoDataDirs)
+ 	daeDNSRouter, err := daedns.NewWithOption(log, &conf.Global, &conf.Dns, &daedns.NewOption{

@@ -35,6 +35,8 @@ start_dae() {
     return 1
   fi
 
+  sync_wan_interface_config
+  touch "$RUN_DIR/dae.enabled" 2>/dev/null || true
   ulimit -n 1048576 2>/dev/null || ulimit -n 65536 2>/dev/null || true
   rotate_log_if_needed "$DAE_LOG"
   log_msg "dae" "Starting dae with $MAIN_CONFIG"
@@ -58,7 +60,8 @@ start_dae() {
 }
 
 stop_dae() {
-  if ! is_pid_running "$DAE_PID_FILE"; then
+  rm -f "$RUN_DIR/dae.enabled" 2>/dev/null || true
+  if ! is_pid_running "$DAE_PID_FILE" "dae"; then
     pkill -x dae 2>/dev/null || true
     rm -f "$DAE_PID_FILE"
     return 0
@@ -82,7 +85,8 @@ stop_dae() {
 }
 
 reload_dae() {
-  if ! is_pid_running "$DAE_PID_FILE"; then
+  sync_wan_interface_config
+  if ! is_pid_running "$DAE_PID_FILE" "dae"; then
     start_dae
     return $?
   fi

@@ -201,3 +201,45 @@ detect_lan_interfaces() {
       grep -E '^(ap[0-9]+|swlan[0-9]+|wlan[1-9]|rndis[0-9]+|ncm[0-9]+)$' | tr '\n' ',' | sed 's/,$//'
   fi
 }
+
+# Detect the primary active WAN interface with a real IPv4/IPv6 default route across Android policy tables
+detect_primary_wan_interface() {
+  command -v ip >/dev/null 2>&1 || return 1
+  ifaces="$(ip -4 route show table all 2>/dev/null | awk '/^default /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); break}}' | sort -u)"
+  if [ -z "$ifaces" ]; then
+    ifaces="$(ip -6 route show table all 2>/dev/null | awk '/^default /{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); break}}' | sort -u)"
+  fi
+  # Prefer Wi-Fi / Ethernet over cellular when multiple default routes exist
+  for pref in wlan0 eth0 eth1 usb0; do
+    if printf '%s\n' "$ifaces" | grep -qx "$pref"; then
+      echo "$pref"
+      return 0
+    fi
+  done
+  printf '%s\n' "$ifaces" | grep -E '^(wlan[0-9]+|rmnet_data[0-9]+|ccmni[0-9]+|eth[0-9]+|usb[0-9]+)$' | head -n1
+}
+
+# Keep wan_interface in 01-global.dae synced with Android's active default-route interface
+sync_wan_interface_config() {
+  global_file="$CONFIG_D_DIR/01-global.dae"
+  [ -f "$global_file" ] || return 0
+  active_wan="$(detect_primary_wan_interface)"
+  [ -n "$active_wan" ] || return 0
+  current_wan="$(awk '/^[[:space:]]*wan_interface:/{sub(/.*wan_interface:[[:space:]]*/, ""); gsub(/["'\'' ]/, ""); print; exit}' "$global_file" 2>/dev/null)"
+  if [ "$current_wan" = "$active_wan" ]; then
+    return 0
+  fi
+  if [ "${WAN_INTERFACE_MODE:-auto}" != "auto" ] && [ -n "$current_wan" ] && ip link show "$current_wan" >/dev/null 2>&1; then
+    return 0
+  fi
+  tmp="$global_file.tmp.$$"
+  if grep -q '^[[:space:]]*wan_interface:' "$global_file" 2>/dev/null; then
+    awk -v w="$active_wan" '
+      /^[[:space:]]*wan_interface:/ { print "    wan_interface: " w; next }
+      { print }
+    ' "$global_file" > "$tmp" && mv "$tmp" "$global_file"
+  fi
+  chmod 0640 "$global_file" 2>/dev/null || true
+  log_msg "dae" "Synced wan_interface: ${current_wan:-none} -> ${active_wan}"
+  return 0
+}
